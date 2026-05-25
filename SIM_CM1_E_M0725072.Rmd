@@ -1,0 +1,139 @@
+---
+title: "Analisis Keuntungan Genre Film pada Database Sakila"
+author: "Maulida 'Aisyah Al Azkia - M0725072"
+date: "2026-05-20"
+output:
+  html_document:
+    theme: cosmo
+    highlight: tango
+    toc: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+# **Deskripsi Insight**
+  Analisis ini bertujuan untuk mengetahui performa finansial dari berbagai genre film yang disewakan pada database persewaan film **Sakila**. Insight utama yang ingin digali adalah mengidentifikasi genre film mana saja yang menjadi penyumbang profit terbesar bagi bisnis, serta melihat apakah perputaran transaksi (total rental) berbanding lurus dengan total keuntungan yang dihasilkan. 
+  Data yang diambil melibatkan join dari beberapa tabel utama, yaitu tabel `category`, `film_category`, `inventory`, `rental`, dan `payment`. Melalui data agregat ini, manajemen dapat mengambil keputusan strategis terkait genre film apa yang perlu diperbanyak stoknya di masa mendatang untuk memaksimalkan keuntungan.
+
+# **Dataset yang Digunakan**
+Struktur data yang dianalisis melibatkan integrasi dan agregasi dari 5 (lima) tabel utama melalui operasi join, dengan rincian peran masing-masing tabel sebagai berikut:
+<br> 1. **Category**: Digunakan untuk mengekstrak nama-nama genre film (seperti Sports, Sci-Fi, Animation, dan lain-lain) yang menjadi unit analisis utama ($g$).
+<br> 2. **Film_category**: Berperan sebagai tabel jembatan (*junction table*) yang menghubungkan entitas film dengan kategorinya masing-masing.
+<br> 3. **Inventory**: Berperan untuk melacak ketersediaan stok fisik ataupun unit film yang terdaftar di dalam sistem persewaan.
+<br> 4. **Rental**: Digunakan untuk menghitung frekuensi perputaran transaksi (`total_rental`) melalui pencatatan setiap aktivitas peminjaman yang dilakukan oleh pelanggan.
+<br> 5. **Payment**: Berperan sebagai sumber data finansial yang memuat nominal uang dari setiap transaksi (`amount`). Atribut ini yang kemudian diakumulasikan untuk menghitung total keuntungan finansial (`total_keuntungan`) per genre film.
+
+# **Koneksi Basis Data**
+```{r, warning=FALSE, message=FALSE}
+library(DBI)
+library(ggplot2)
+library(odbc)
+library(DBI)
+con2 = dbConnect(odbc(), Driver = "MySQL ODBC 8.0 ANSI Driver", 
+    Server = "127.0.0.1", UID = "root", PWD = "achacuntak24", 
+    Port = 3306, Database = "sakila")
+```
+
+# **Ekstraksi dan Transformasi Data**
+```{sql connection=con2, output.var="data_genre", echo=TRUE}
+SELECT 
+    c.name AS genre, 
+    COUNT(r.rental_id) AS total_rental, 
+    SUM(p.amount) AS total_keuntungan
+FROM category c
+JOIN film_category fc ON c.category_id = fc.category_id
+JOIN inventory i ON fc.film_id = i.film_id
+JOIN rental r ON i.inventory_id = r.inventory_id
+JOIN payment p ON r.rental_id = p.rental_id
+GROUP BY c.name
+ORDER BY total_keuntungan DESC;
+```
+
+# **Visualisasi Data**
+## Visualisasi Data 1: Total Keuntungan Berdasarkan Genre Film
+```{r}
+ggplot(data_genre, aes(x = reorder(genre, total_keuntungan), y = total_keuntungan, fill = total_keuntungan)) +
+  geom_bar(stat = "identity", show.legend = FALSE) +
+  coord_flip() + 
+  scale_fill_gradient(low = "#e0f2fe", high = "#0369a1") + 
+  theme_minimal(base_size = 12) +
+  labs(
+    title = "Total Keuntungan Berdasarkan Genre Film (Database Sakila)",
+    x = "Genre Film",
+    y = "Total Keuntungan ($)"
+  )
+```
+
+## Visualisasi Data 2: Kontribusi Frekuensi Rental Berdasarkan Genre Film
+```{r, warning=FALSE, message=FALSE}
+library(dplyr)
+library(ggplot2)
+data_pie <- data_genre %>%
+  mutate(total_rental = as.numeric(total_rental)) %>%
+  arrange(desc(total_rental)) %>%
+  mutate(
+    prop = total_rental / sum(total_rental) * 100,
+    ypos = cumsum(total_rental) - 0.5 * total_rental
+  )
+ggplot(data_pie, aes(x = "", y = total_rental, fill = reorder(genre, -total_rental))) +
+  geom_bar(stat = "identity", width = 1, color = "white", size = 0.6) +
+  coord_polar("y", start = 0) +
+  scale_fill_discrete() + 
+  geom_text(aes(y = ypos, label = ifelse(prop > 3, total_rental, "")), 
+            color = "white", size = 3.5, fontface = "bold") +
+  theme_minimal(base_size = 12) +
+  theme(
+    axis.title.x = element_blank(),
+    axis.title.y = element_blank(),
+    panel.grid = element_blank(),
+    axis.text.x = element_blank(),
+    legend.title = element_text(face = "bold"),
+    plot.title = element_text(face = "bold", size = 14)
+  ) +
+  labs(
+    title = "Total Frekuensi Rental: Kontribusi Berdasarkan Genre Film",
+    subtitle = "Database Sakila - Angka di dalam chart menunjukkan jumlah transaksi",
+    fill = "Genre Film"
+  )
+```
+
+# **Analisis Data**
+```{r, comment=""}
+uji_stat_chisq <- chisq.test(data_genre$total_rental)
+print(uji_stat_chisq)
+```
+# **Persamaan Akumulasi Data Keuntungan**
+$$K_g = \sum_{i=1}^{n} P_{gi}$$
+Dimana:
+* $K_g$ = Total keuntungan dari genre tertentu
+* $n$ = Jumlah total film atau transaksi dalam genre tersebut
+* $P_{gi}$ = Keuntungan pada film/transaksi ke-$i$ dalam genre $g$
+
+# **Interpretasi Hasil Visualisasi dan Analisis Data**
+## 1. Interpretasi Hasil Visualisasi Data: Total Keuntungan Berdasarkan Genre Film
+   Berdasarkan grafik batang horizontal "Total Keuntungan Berdasarkan Genre Film" yang telah dibentuk melalui library `ggplot2`, terlihat adanya variasi atau kesenjangan profitabilitas yang cukup jelas di antara 16 genre film yang tersedia.
+* Genre Paling Dominan: Genre 'Sports' secara nyata menduduki posisi puncak sebagai kontributor keuntungan tertinggi bagi bisnis persewaan film ini. Performa luar biasa ini disusul secara ketat oleh genre 'Sci-Fi' dan 'Animation' di peringkat kedua dan ketiga. Ketiga genre ini membentuk klaster komersial kuat yang menjadi mesin pencetak uang utama bagi Sakila.
+* Genre Nilai Tengah: Genre seperti 'Drama', 'Comedy', dan 'Action' berada pada posisi stabil di tengah grafik. Genre-genre ini memiliki pangsa pasar yang konsisten dan menyumbang profit yang solid, meskipun tidak se-agresif klaster teratas.
+* Genre Performa Rendah: Di sisi sebaliknya, genre 'Music', 'Classics', dan 'Travel' menempati posisi terbawah dengan perolehan total keuntungan yang paling minim. Rendahnya profit pada genre-genre ini mengindikasikan kurangnya minat pelanggan atau terbatasnya ketersediaan variasi judul film pada kategori tersebut dalam inventaris.
+
+## 2. Interpretasi Hasil Visualisasi Data 2: Kontribusi Frekuensi Rental Berdasarkan Genre Film
+   Berdasarkan grafik lingkaran (pie chart) di atas, total frekuensi transaksi rental dari Database Sakila didistribusikan ke dalam 16 genre film yang berbeda. Secara keseluruhan, kontribusi dari masing-masing genre cenderung terdistribusi secara merata (berimbang), di mana tidak ada satu genre pun yang mendominasi pasar secara mutlak. Selisih jumlah transaksi antara genre terpopuler dan genre yang paling kurang diminati relatif tipis.
+<br> Berikut adalah beberapa poin penting hasil analisis dari visualisasi tersebut:
+* Genre dengan Kontribusi Tertinggi: Film dengan genre Sports menduduki posisi pertama dengan jumlah transaksi rental terbanyak, yaitu sebesar 1.179 transaksi. Disusul erat di posisi kedua dan ketiga oleh genre Animation (1.166 transaksi) dan Action (1.112 transaksi). Hal ini menunjukkan bahwa film bertema olahraga, animasi, dan aksi merupakan komoditas utama yang paling sering disewa oleh pelanggan.
+* Genre dengan Kontribusi Terendah: Di sisi lain, genre Music mencatatkan frekuensi rental paling sedikit dengan 830 transaksi, diikuti oleh genre Travel (837 transaksi) dan Horror (846 transaksi). Meskipun berada di posisi terbawah, performa rental genre-genre ini masih tergolong stabil dan tidak tertinggal terlalu jauh.
+* Pola Distribusi Menengah: Mayoritas genre lainnya (seperti Sci-Fi, Family, Drama, Documentary, hingga Comedy) berada di kelompok menengah yang bergerak stabil di kisaran angka 939 hingga 1.101 transaksi.
+
+## 3. Interpretasi Hasil Analisis Statistik Inferensial (Uji Chi-Square)
+   Secara visual, kita memang melihat adanya perbedaan tinggi batang grafik. Namun, untuk membuktikan apakah perbedaan frekuensi persewaan (total rental) tersebut benar-benar nyata (signifikan) atau hanya terjadi karena faktor kebetulan (noise data), uji statistik Chi-Square Goodness of Fit telah dieksekusi.
+Dari output evaluasi komputer pada dokumen kerja, diperoleh ringkasan nilai sebagai berikut:
+* Nilai Statistik Hitung ($X^2$) = 192.02
+* Derajat Bebas ($df$) = 15
+* Nilai $p$-value < 2.2e-16
+
+## 4. Interpretasi Persamaan Akumulasi Data Keuntungan
+  Persamaan matematis di atas menggambarkan logika akumulasi finansial yang diterapkan pada sistem basis data. Nilai total keuntungan dari suatu genre spesifik ($K_g$) diperoleh dengan menjumlahkan seluruh nominal pembayaran ($P_{gi}$) dari total $n$ jumlah transaksi penyewaan yang tercatat di dalam rumpun genre tersebut.Secara teknis operasional, persamaan ini mentransformasikan data transaksional mentah menjadi data agregat. Proses penjumlahan berulang (notasi sigma $\Sigma$) tersebut dieksekusi secara komputasi melalui perintah query SQL menggunakan fungsi agregasi SUM(p.amount) yang dikombinasikan dengan klausa pengelompokan GROUP BY c.name. Melalui pendekatan ini, performa finansial setiap genre film dapat terakumulasi secara akurat sebelum akhirnya disajikan dalam bentuk visualisasi data.
+
+# **Kesimpulan**
+  Secara keseluruhan, analisis terhadap Database Sakila menunjukkan adanya keselarasan yang kuat antara volume transaksi dan performa finansial di mana genre Sports sukses mendominasi sebagai penyumbang profit terbesar sekaligus memiliki frekuensi rental tertinggi (1.179 transaksi), disusul erat oleh klaster kompetitif seperti Animation dan Action. Hasil uji statistik Chi-Square Goodness of Fit secara inferensial membuktikan bahwa perbedaan frekuensi rental antar-genre ini bersifat nyata dan signifikan ($X^2 = 192.02$; $p\text{-value} < 2.2\times10^{-16}$), bukan sekadar kebetulan, sehingga manajemen dapat mengoptimalkan profitabilitas masa depan melalui strategi inventarisasi yang terfokus pada genre-genre top-tier tersebut dan merancang program pemasaran khusus untuk mendongkrak performa genre yang kurang diminati seperti Music dan Travel.
